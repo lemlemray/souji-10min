@@ -151,24 +151,29 @@
     <button id="doneBtn" class="bigbtn sub">今日は終わった</button>
     <p>続いた日数：<span id="streak">0</span>日</p>
     <div style="border-top:2px solid #eef3ee; margin-top:16px; padding-top:14px;">
-      <h2 style="font-size:20px;">掃除 Before / After</h2>
-      <p>せっかく写真で記録するので、今日の一角は掃除の前と後も撮って並べます。同じ場所・同じ向きで撮ると、違いがよく分かります。</p>
+      <h2 style="font-size:20px;">部屋全体の Before / After（1周期の記録）</h2>
+      <p>Before / Afterは一角ごとではなく、<b>部屋全体</b>の記録です。何分割したかで1周期の日数が決まります。</p>
+      <p id="cycleInfo" style="font-weight:700; background:#eef3ee; border-radius:10px; padding:10px;">認識が終わると、ここに1周期の長さが出ます。</p>
+      <p style="font-weight:700; color:#c62828;">その日は、その日の区画だけやればいいです。他の区画は、次の日で大丈夫です。</p>
+      <div id="cycleProgress" style="margin:10px 0;"></div>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
         <div>
-          <p style="font-weight:700; margin:0 0 6px;">Before（掃除前）</p>
-          <div id="baBeforeBox" style="background:#f3f3f3; border:2px dashed #bbb; border-radius:12px; min-height:120px; display:flex; align-items:center; justify-content:center; overflow:hidden;"><span style="color:#888; font-size:14px;">まだ撮っていません</span></div>
-          <label class="bigbtn" for="baBeforeInput" style="font-size:16px; padding:12px;">掃除前を撮る</label>
-          <input id="baBeforeInput" type="file" accept="image/jpeg,image/png,image/heic,image/*" style="display:none;">
+          <p style="font-weight:700; margin:0 0 6px;">全体 Before（周期のはじめ）</p>
+          <div id="wholeBeforeBox" style="background:#f3f3f3; border:2px dashed #bbb; border-radius:12px; min-height:120px; display:flex; align-items:center; justify-content:center; overflow:hidden;"><span style="color:#888; font-size:14px;">まだ撮っていません</span></div>
+          <label class="bigbtn" for="wholeBeforeInput" style="font-size:16px; padding:12px;">部屋全体を撮る（Before）</label>
+          <input id="wholeBeforeInput" type="file" accept="image/jpeg,image/png,image/heic,image/*" style="display:none;">
         </div>
         <div>
-          <p style="font-weight:700; margin:0 0 6px;">After（掃除後）</p>
-          <div id="baAfterBox" style="background:#f3f3f3; border:2px dashed #bbb; border-radius:12px; min-height:120px; display:flex; align-items:center; justify-content:center; overflow:hidden;"><span style="color:#888; font-size:14px;">まだ撮っていません</span></div>
-          <label class="bigbtn" for="baAfterInput" style="font-size:16px; padding:12px;">掃除後を撮る</label>
-          <input id="baAfterInput" type="file" accept="image/jpeg,image/png,image/heic,image/*" style="display:none;">
+          <p style="font-weight:700; margin:0 0 6px;">全体 After（全部終わったら）</p>
+          <div id="wholeAfterBox" style="background:#f3f3f3; border:2px dashed #bbb; border-radius:12px; min-height:120px; display:flex; align-items:center; justify-content:center; overflow:hidden;"><span style="color:#888; font-size:14px;">まだ撮っていません</span></div>
+          <label class="bigbtn" for="wholeAfterInput" style="font-size:16px; padding:12px;">部屋全体を撮る（After）</label>
+          <input id="wholeAfterInput" type="file" accept="image/jpeg,image/png,image/heic,image/*" style="display:none;">
         </div>
       </div>
-      <p id="baStatus" class="note">Beforeを撮ってから10分掃除して、終わったらAfterを撮ってください。両方そろうと「今日は終わった」がもっと確かな記録になります。</p>
-      <div id="baHistory"></div>
+      <p class="note">撮り方はどちらも同じです。入口に立って、部屋全体が一番広く写るように1枚だけ撮ってください。Beforeと同じ場所・同じ向きでAfterを撮ると、周期の前後の違いがよく分かります。</p>
+      <p id="cycleStatus" class="note"></p>
+      <button id="cycleArchiveBtn" class="bigbtn" style="display:none;">この周期を記録して、次の周期を始める</button>
+      <div id="cycleHistory"></div>
     </div>
     <p class="dots" id="weekDots"></p>
   </section>
@@ -217,7 +222,7 @@ var photos = steps.map(function() { return null; });
 var imgs = steps.map(function() { return null; });
 var curStep = 0;
 var selected = 0;
-var state = { zones: null, inventory: null, time: "09:00", history: {}, override: { date: "", index: -1 }, ba: {} };
+var state = { zones: null, inventory: null, time: "09:00", history: {}, override: { date: "", index: -1 }, ba: {}, cycle: null, cycleHistory: [], legacyMigrated: false };
 
 try {
   var old = JSON.parse(localStorage.getItem("souji10") || "{}");
@@ -246,6 +251,7 @@ try {
   if (core4.time) state.time = core4.time;
   if (core4.history) state.history = core4.history;
   if (core4.override) state.override = core4.override;
+  if (core4.legacyMigrated) state.legacyMigrated = true;
   if (Array.isArray(core4.stepTitles) && core4.stepTitles.length >= BASE_STEPS.length) {
     steps = core4.stepTitles.map(function(t, i) { return { title: t, how: BASE_STEPS[i] ? BASE_STEPS[i].how : "まだ写っていない場所、物がたまっている場所を撮ってください。" }; });
     while (photos.length < steps.length) { photos.push(null); imgs.push(null); }
@@ -253,7 +259,13 @@ try {
   var photos4 = JSON.parse(localStorage.getItem("souji10v4photos") || "null");
   if (Array.isArray(photos4)) photos4.forEach(function(ph, i) { if (ph && i < photos.length) photos[i] = ph; });
   var ba4 = JSON.parse(localStorage.getItem("souji10v4ba") || "null");
-  if (ba4) state.ba = ba4;
+  if (ba4 && (ba4.cycle || ba4.cycleHistory || ba4.ba)) {
+    if (ba4.ba) state.ba = ba4.ba;
+    if (ba4.cycle) state.cycle = ba4.cycle;
+    if (Array.isArray(ba4.cycleHistory)) state.cycleHistory = ba4.cycleHistory;
+  } else if (ba4) {
+    state.ba = ba4; // old format: the whole value was the per-day ba map
+  }
 } catch(e) {}
 
 var cv = document.getElementById("cv");
@@ -267,14 +279,14 @@ var planCtx = planCv.getContext("2d");
 function save() {
   // Split storage: core, photos and before/after are saved under separate keys.
   // If one save fails (storage full), the others are NOT overwritten or deleted.
-  var core = { zones: state.zones, inventory: state.inventory, time: state.time, history: state.history, override: state.override, stepTitles: steps.map(function(x) { return x.title; }) };
+  var core = { zones: state.zones, inventory: state.inventory, time: state.time, history: state.history, override: state.override, legacyMigrated: state.legacyMigrated, stepTitles: steps.map(function(x) { return x.title; }) };
   try { localStorage.setItem("souji10v4core", JSON.stringify(core)); } catch(e) {}
   try { localStorage.setItem("souji10v4photos", JSON.stringify(photos)); }
   catch(e) {
     var st = document.getElementById("status");
     if (st) st.textContent = "保存がいっぱいで、新しい写真を保存しきれませんでした。古い写真は消していません。この画面を開いている間は使えます。写真を撮り直すと小さく保存し直します。";
   }
-  try { localStorage.setItem("souji10v4ba", JSON.stringify(state.ba)); } catch(e) {}
+  try { localStorage.setItem("souji10v4ba", JSON.stringify({ ba: state.ba, cycle: state.cycle, cycleHistory: state.cycleHistory })); } catch(e) {}
   // keep the old single key as a best-effort backup only when it fits; never delete photos from it on failure
   try { localStorage.setItem("souji10v3", JSON.stringify({ zones: state.zones, inventory: state.inventory, time: state.time, history: state.history, override: state.override, ba: state.ba, photos: photos, stepTitles: core.stepTitles })); } catch(e) {}
 }
@@ -559,7 +571,11 @@ function drawPlan() {
     wrapText(c, z.name, x+10, y+h-16, 13, 20, 1);
   });
   var po2 = document.getElementById("planOrder");
-  if (po2 && state.zones[ti]) po2.textContent = "命令：今日は " + (ti+1) + "番「" + state.zones[ti].name + "」— 10分でこの区画だけ掃除してください。他の区画はしなくて大丈夫です。";
+  if (po2 && state.zones[ti]) {
+    var cyc = ensureCycle();
+    var progTxt = cyc ? "（1周期 " + cyc.total + "日中、終わった区画 " + cyc.done.length + " / " + cyc.total + "）" : "";
+    po2.textContent = "命令：今日は " + (ti+1) + "番「" + state.zones[ti].name + "」— 10分でこの区画だけ掃除してください" + progTxt + "。その日は、その区画だけやればいいです。他の区画は次の日で大丈夫です。";
+  }
 }
 planCv.addEventListener("click", function(e) {
   if (!state.zones) return;
@@ -730,7 +746,11 @@ document.getElementById("combineBtn").addEventListener("click", async function()
       extra++;
     }
   }
+  if (state.cycle && (state.cycle.before || state.cycle.after || (state.cycle.done && state.cycle.done.length))) {
+    state.cycleHistory.push({ start: state.cycle.start, end: todayKey(), total: state.cycle.total, done: state.cycle.done.slice(), before: state.cycle.before, after: state.cycle.after });
+  }
   state.zones = zones;
+  state.cycle = { start: todayKey(), total: zones.length, before: null, after: null, done: [] };
   state.override = { date: "", index: -1 };
   selected = todayZoneIndex();
   save();
@@ -814,72 +834,123 @@ function renderHistory() {
 }
 
 
-// ===== Before / After =====
-function baToday() {
-  var k = todayKey();
-  if (!state.ba[k]) state.ba[k] = { zoneIndex: state.zones ? todayZoneIndex() : -1, zoneName: state.zones ? state.zones[todayZoneIndex()].name : "", before: null, after: null };
-  return state.ba[k];
+
+// ===== Whole-room Before / After, by cycle =====
+// One cycle = one pass through all zones. Zones count = days in the cycle.
+// Before = whole room at the start of the cycle. After = whole room when every zone is done.
+function ensureCycle() {
+  if (!state.zones || !state.zones.length) return null;
+  if (!state.cycle) {
+    state.cycle = { start: todayKey(), total: state.zones.length, before: null, after: null, done: [] };
+  }
+  if (state.cycle.total !== state.zones.length) state.cycle.total = state.zones.length;
+  if (!Array.isArray(state.cycle.done)) state.cycle.done = [];
+  return state.cycle;
 }
-function renderBA() {
-  var rec = baToday();
-  function fill(boxId, src, label) {
+function migrateLegacyBA() {
+  if (state.legacyMigrated) return;
+  var keys = Object.keys(state.ba || {}).filter(function(k) { return state.ba[k] && (state.ba[k].before || state.ba[k].after); }).sort();
+  keys.forEach(function(k) {
+    var r = state.ba[k];
+    state.cycleHistory.push({ start: k, end: k, total: 0, done: [], before: r.before || null, after: r.after || null, legacy: true, zoneName: r.zoneName || "" });
+  });
+  state.legacyMigrated = true;
+  if (keys.length) save();
+}
+function cycleComplete() {
+  var cy = ensureCycle();
+  return !!(cy && cy.total > 0 && cy.done.length >= cy.total);
+}
+function renderCycle() {
+  migrateLegacyBA();
+  var cy = ensureCycle();
+  var info = document.getElementById("cycleInfo");
+  var prog = document.getElementById("cycleProgress");
+  var st = document.getElementById("cycleStatus");
+  function fill(boxId, src) {
     var box = document.getElementById(boxId); if (!box) return;
     box.innerHTML = "";
     if (src) {
-      var im = document.createElement("img"); im.src = src; im.alt = label;
+      var im = document.createElement("img"); im.src = src; im.alt = "";
       im.style.cssText = "width:100%; height:170px; object-fit:cover; display:block;";
       box.appendChild(im);
     } else {
       var sp = document.createElement("span"); sp.style.cssText = "color:#888; font-size:14px; padding:18px 6px; text-align:center;"; sp.textContent = "まだ撮っていません"; box.appendChild(sp);
     }
   }
-  fill("baBeforeBox", rec.before, "掃除前");
-  fill("baAfterBox", rec.after, "掃除後");
-  var st = document.getElementById("baStatus");
-  if (st) {
-    if (rec.before && rec.after) st.textContent = "Before / After がそろいました（" + (rec.zoneName || "今日の一角") + "）。下の履歴からいつでも見返せます。";
-    else if (rec.before) st.textContent = "Beforeは撮れました。掃除が終わったら、同じ場所・同じ向きでAfterを撮ってください。";
-    else st.textContent = "Beforeを撮ってから10分掃除して、終わったらAfterを撮ってください。同じ場所・同じ向きで撮ると違いがよく分かります。";
+  fill("wholeBeforeBox", cy ? cy.before : null);
+  fill("wholeAfterBox", cy ? cy.after : null);
+  if (!cy) {
+    if (info) info.textContent = "認識が終わると、ここに1周期の長さが出ます。";
+    if (prog) prog.innerHTML = "";
+    if (st) st.textContent = "まず部屋を認識すると、分割の数で1周期が決まります。";
+  } else {
+    if (info) info.textContent = "1周期は " + cy.total + "分割 ＝ " + cy.total + "日です（開始：" + cy.start + "）。終わった区画は " + cy.done.length + " / " + cy.total + " です。";
+    if (prog && state.zones) {
+      var ti = todayZoneIndex();
+      var html = "";
+      state.zones.forEach(function(z, i) {
+        var done = cy.done.indexOf(i) >= 0;
+        var today = i === ti && !done;
+        html += '<span style="display:inline-block; border-radius:999px; padding:7px 12px; margin:0 6px 8px 0; font-size:15px; font-weight:700; '
+          + (done ? "background:#2e7d4f; color:#fff;" : today ? "background:#ffca28; color:#222; border:2px solid #c62828;" : "background:#f1efe8; color:#555; border:1px solid #ddd;")
+          + '">' + (done ? "✓ " : "") + (i+1) + ". " + z.name + (today ? "（今日はここだけ）" : "") + "</span>";
+      });
+      prog.innerHTML = html;
+    }
+    if (st) {
+      if (!cy.before) st.textContent = "まず周期のはじめに、部屋全体のBeforeを撮ってください。入口から全体が写る1枚で大丈夫です。";
+      else if (!cycleComplete()) st.textContent = "あと " + (cy.total - cy.done.length) + "区画です。その日は、その日の区画だけやればいいです。全部終わったら、部屋全体のAfterを撮ってください。";
+      else if (!cy.after) st.textContent = "全部の区画が終わりました。おつかれさまでした。部屋全体のAfterを、Beforeと同じ場所・同じ向きで撮ってください。";
+      else st.textContent = "この周期のBefore / Afterがそろいました。下のボタンで記録して、次の周期を始められます。";
+    }
   }
-  var hist = document.getElementById("baHistory");
+  var btn = document.getElementById("cycleArchiveBtn");
+  if (btn) btn.style.display = (cy && cycleComplete() && cy.before && cy.after) ? "block" : "none";
+  var hist = document.getElementById("cycleHistory");
   if (hist) {
-    var keys = Object.keys(state.ba).filter(function(k){ return state.ba[k] && (state.ba[k].before || state.ba[k].after); }).sort().reverse().slice(0,7);
-    if (!keys.length) { hist.innerHTML = ""; }
+    if (!state.cycleHistory.length) { hist.innerHTML = ""; }
     else {
-      var html = '<p style="font-weight:700; margin:14px 0 6px;">これまでの Before / After</p>';
-      keys.forEach(function(k){
-        var r = state.ba[k];
-        html += '<div style="border:1px solid #eee; border-radius:12px; padding:10px; margin:8px 0;"><div style="font-weight:700;">' + k + '：' + (r.zoneName || "") + '</div><div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:6px;">'
-          + '<div>' + (r.before ? '<img src="' + r.before + '" style="width:100%; height:110px; object-fit:cover; border-radius:8px; display:block;">' : '<div style="color:#999; font-size:13px;">Beforeなし</div>') + '<div style="font-size:13px; color:#666;">Before</div></div>'
-          + '<div>' + (r.after ? '<img src="' + r.after + '" style="width:100%; height:110px; object-fit:cover; border-radius:8px; display:block;">' : '<div style="color:#999; font-size:13px;">Afterなし</div>') + '<div style="font-size:13px; color:#666;">After</div></div>'
+      var hh = '<p style="font-weight:700; margin:14px 0 6px;">これまでの周期（部屋全体の Before / After）</p>';
+      state.cycleHistory.slice().reverse().forEach(function(r) {
+        hh += '<div style="border:1px solid #eee; border-radius:12px; padding:10px; margin:8px 0;"><div style="font-weight:700;">'
+          + r.start + (r.end && r.end !== r.start ? " 〜 " + r.end : "") + (r.total ? "：" + r.total + "分割・" + r.total + "日の周期" : "：（一角の記録から移行" + (r.zoneName ? "・" + r.zoneName : "") + "）")
+          + '</div><div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:6px;">'
+          + '<div>' + (r.before ? '<img src="' + r.before + '" style="width:100%; height:110px; object-fit:cover; border-radius:8px; display:block;">' : '<div style="color:#999; font-size:13px;">Beforeなし</div>') + '<div style="font-size:13px; color:#666;">全体 Before</div></div>'
+          + '<div>' + (r.after ? '<img src="' + r.after + '" style="width:100%; height:110px; object-fit:cover; border-radius:8px; display:block;">' : '<div style="color:#999; font-size:13px;">Afterなし</div>') + '<div style="font-size:13px; color:#666;">全体 After</div></div>'
           + '</div></div>';
       });
-      hist.innerHTML = html;
+      hist.innerHTML = hh;
     }
   }
 }
-function handleBAInput(which) {
+function renderBA() { renderCycle(); }
+function handleWholeInput(which) {
   return function(e) {
     var f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return;
+    var cy = ensureCycle();
+    if (!cy) { alert("まず部屋を認識して、周期を始めてください。"); return; }
     var url = URL.createObjectURL(f); var im = new Image();
     im.onload = function() {
       var c2 = document.createElement("canvas");
       var sc = Math.min(1, 640 / im.width); c2.width = Math.round(im.width*sc); c2.height = Math.round(im.height*sc);
       c2.getContext("2d").drawImage(im, 0, 0, c2.width, c2.height);
-      var rec = baToday();
-      if (state.zones) { rec.zoneIndex = todayZoneIndex(); rec.zoneName = state.zones[todayZoneIndex()].name; }
-      rec[which] = c2.toDataURL("image/jpeg", 0.62);
-      try { save(); } catch(err) {
-        // if storage is full, keep it for this session and tell the user
-        document.getElementById("baStatus").textContent = "写真が多くて保存しきれませんでした。この画面を開いている間は表示されます。";
-      }
-      renderBA();
+      cy[which] = c2.toDataURL("image/jpeg", 0.62);
+      save(); renderCycle();
     };
     im.src = url;
   };
 }
-var baB = document.getElementById("baBeforeInput"); if (baB) baB.addEventListener("change", handleBAInput("before"));
-var baA = document.getElementById("baAfterInput"); if (baA) baA.addEventListener("change", handleBAInput("after"));
+var wB = document.getElementById("wholeBeforeInput"); if (wB) wB.addEventListener("change", handleWholeInput("before"));
+var wA = document.getElementById("wholeAfterInput"); if (wA) wA.addEventListener("change", handleWholeInput("after"));
+var archBtn = document.getElementById("cycleArchiveBtn");
+if (archBtn) archBtn.addEventListener("click", function() {
+  var cy = ensureCycle(); if (!cy) return;
+  state.cycleHistory.push({ start: cy.start, end: todayKey(), total: cy.total, done: cy.done.slice(), before: cy.before, after: cy.after });
+  state.cycle = { start: todayKey(), total: state.zones ? state.zones.length : cy.total, before: null, after: null, done: [] };
+  save(); renderCycle(); drawPlan();
+  alert("この周期を記録しました。新しい周期が始まります。まず部屋全体のBeforeを撮ってください。");
+});
 
 var timeInput = document.getElementById("timeInput");
 timeInput.value = state.time;
@@ -943,8 +1014,14 @@ document.getElementById("resetBtn").addEventListener("click", function() {
 });
 document.getElementById("doneBtn").addEventListener("click", function() {
   state.history[todayKey()] = true;
+  var cy2 = ensureCycle();
+  if (cy2 && state.zones) {
+    var zi = todayZoneIndex();
+    if (cy2.done.indexOf(zi) < 0) cy2.done.push(zi);
+  }
   save(); renderHistory(); updateClockInfo();
-  alert("記録しました。今日は終わりです。");
+  renderCycle(); drawPlan();
+  alert("記録しました。今日は終わりです。その日の区画はこれで全部です。");
 });
 
 (function init() {
