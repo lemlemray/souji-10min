@@ -239,6 +239,21 @@ try {
     while (photos.length < steps.length) { photos.push(null); imgs.push(null); }
   }
   if (Array.isArray(saved.photos)) saved.photos.forEach(function(p, i) { if (p && i < photos.length) photos[i] = p; });
+  // v4 split storage (core / photos / ba are separate keys, so one failing save never wipes the others)
+  var core4 = JSON.parse(localStorage.getItem("souji10v4core") || "{}");
+  if (core4.zones) state.zones = core4.zones;
+  if (core4.inventory) state.inventory = core4.inventory;
+  if (core4.time) state.time = core4.time;
+  if (core4.history) state.history = core4.history;
+  if (core4.override) state.override = core4.override;
+  if (Array.isArray(core4.stepTitles) && core4.stepTitles.length >= BASE_STEPS.length) {
+    steps = core4.stepTitles.map(function(t, i) { return { title: t, how: BASE_STEPS[i] ? BASE_STEPS[i].how : "まだ写っていない場所、物がたまっている場所を撮ってください。" }; });
+    while (photos.length < steps.length) { photos.push(null); imgs.push(null); }
+  }
+  var photos4 = JSON.parse(localStorage.getItem("souji10v4photos") || "null");
+  if (Array.isArray(photos4)) photos4.forEach(function(ph, i) { if (ph && i < photos.length) photos[i] = ph; });
+  var ba4 = JSON.parse(localStorage.getItem("souji10v4ba") || "null");
+  if (ba4) state.ba = ba4;
 } catch(e) {}
 
 var cv = document.getElementById("cv");
@@ -250,12 +265,18 @@ planAiImg.src = "plan-ai.jpg";
 var planCtx = planCv.getContext("2d");
 
 function save() {
-  var data = { zones: state.zones, inventory: state.inventory, time: state.time, history: state.history, override: state.override, ba: state.ba, photos: photos, stepTitles: steps.map(function(s) { return s.title; }) };
-  try { localStorage.setItem("souji10v3", JSON.stringify(data)); }
+  // Split storage: core, photos and before/after are saved under separate keys.
+  // If one save fails (storage full), the others are NOT overwritten or deleted.
+  var core = { zones: state.zones, inventory: state.inventory, time: state.time, history: state.history, override: state.override, stepTitles: steps.map(function(x) { return x.title; }) };
+  try { localStorage.setItem("souji10v4core", JSON.stringify(core)); } catch(e) {}
+  try { localStorage.setItem("souji10v4photos", JSON.stringify(photos)); }
   catch(e) {
-    try { var d2 = Object.assign({}, data); delete d2.photos; localStorage.setItem("souji10v3", JSON.stringify(d2)); } catch(e2) {}
-    document.getElementById("status").textContent = "写真が多くて保存しきれませんでした。認識の結果だけ保存します。";
+    var st = document.getElementById("status");
+    if (st) st.textContent = "保存がいっぱいで、新しい写真を保存しきれませんでした。古い写真は消していません。この画面を開いている間は使えます。写真を撮り直すと小さく保存し直します。";
   }
+  try { localStorage.setItem("souji10v4ba", JSON.stringify(state.ba)); } catch(e) {}
+  // keep the old single key as a best-effort backup only when it fits; never delete photos from it on failure
+  try { localStorage.setItem("souji10v3", JSON.stringify({ zones: state.zones, inventory: state.inventory, time: state.time, history: state.history, override: state.override, ba: state.ba, photos: photos, stepTitles: core.stepTitles })); } catch(e) {}
 }
 function todayKey(d) {
   d = d || new Date();
@@ -610,10 +631,10 @@ document.getElementById("photoInput").addEventListener("change", function(e) {
   var im = new Image();
   im.onload = function() {
     var c2 = document.createElement("canvas");
-    var s = Math.min(1, 900 / im.width);
+    var s = Math.min(1, 640 / im.width);
     c2.width = Math.round(im.width * s); c2.height = Math.round(im.height * s);
     c2.getContext("2d").drawImage(im, 0, 0, c2.width, c2.height);
-    var src = c2.toDataURL("image/jpeg", 0.78);
+    var src = c2.toDataURL("image/jpeg", 0.62);
     var step = curStep;
     photos[step] = { src: src, detections: null };
     imgs[step] = im;
@@ -655,6 +676,7 @@ document.getElementById("combineBtn").addEventListener("click", async function()
   } catch(e) {
     st.textContent = "AIの読み込みができませんでした。場所の名前で分けます。";
   }
+  save(); // checkpoint before starting, so a page reload cannot take the photos with it
   for (var i = 0; i < photos.length; i++) {
     if (!photos[i] || photos[i].detections) continue;
     if (!imgs[i]) await loadImg(i, photos[i].src);
@@ -666,6 +688,7 @@ document.getElementById("combineBtn").addEventListener("click", async function()
         return { x: p.bbox[0], y: p.bbox[1], w: p.bbox[2], h: p.bbox[3], label: JA[p.class] || p.class };
       }).filter(function(d) { return d.label !== "人"; });
     } catch(e2) { photos[i].detections = []; }
+    save(); // checkpoint after EACH photo: even if the page is killed by memory pressure, finished photos stay saved and the next tap resumes from here
     renderStep();
   }
   var inventory = {};
@@ -841,11 +864,11 @@ function handleBAInput(which) {
     var url = URL.createObjectURL(f); var im = new Image();
     im.onload = function() {
       var c2 = document.createElement("canvas");
-      var sc = Math.min(1, 760 / im.width); c2.width = Math.round(im.width*sc); c2.height = Math.round(im.height*sc);
+      var sc = Math.min(1, 640 / im.width); c2.width = Math.round(im.width*sc); c2.height = Math.round(im.height*sc);
       c2.getContext("2d").drawImage(im, 0, 0, c2.width, c2.height);
       var rec = baToday();
       if (state.zones) { rec.zoneIndex = todayZoneIndex(); rec.zoneName = state.zones[todayZoneIndex()].name; }
-      rec[which] = c2.toDataURL("image/jpeg", 0.72);
+      rec[which] = c2.toDataURL("image/jpeg", 0.62);
       try { save(); } catch(err) {
         // if storage is full, keep it for this session and tell the user
         document.getElementById("baStatus").textContent = "写真が多くて保存しきれませんでした。この画面を開いている間は表示されます。";
@@ -931,7 +954,27 @@ document.getElementById("doneBtn").addEventListener("click", function() {
   drawPlan();
   var jobs = [];
   photos.forEach(function(p, i) { if (p) jobs.push(loadImg(i, p.src)); });
-  Promise.all(jobs).then(function() { if (photoCount()) drawMain(); drawPlan(); renderBA(); });
+  Promise.all(jobs).then(function() {
+    // Migration: shrink any oversized stored photo (old 900px saves) so storage fits and the page is lighter
+    var shrunk = false;
+    photos.forEach(function(ph, i) {
+      if (!ph || !ph.src || ph.src.length < 190000 || !imgs[i]) return;
+      try {
+        var c3 = document.createElement("canvas");
+        var sc3 = Math.min(1, 640 / imgs[i].width);
+        c3.width = Math.round(imgs[i].width * sc3); c3.height = Math.round(imgs[i].height * sc3);
+        c3.getContext("2d").drawImage(imgs[i], 0, 0, c3.width, c3.height);
+        ph.src = c3.toDataURL("image/jpeg", 0.62); shrunk = true;
+      } catch(e3) {}
+    });
+    if (shrunk) save();
+    if (photoCount()) drawMain();
+    drawPlan(); renderBA();
+    // Resume notice: photos survived but the plan was never finished (page died last time)
+    if (photoCount() >= 3 && !state.zones) {
+      document.getElementById("status").textContent = "前回の写真は残っています（" + photoCount() + "枚）。ページが途中で閉じても写真は消えません。緑のボタンでもう一度押せば、終わった写真は飛ばして続きから俯瞰図を作ります。";
+    }
+  });
 })();
 </script>
 
