@@ -101,6 +101,7 @@
     <div class="canvasWrap" id="planWrap">
       <canvas id="planCv" width="900" height="560"></canvas>
     </div>
+    <div id="planOrder" style="background:#c62828; color:#fff; font-weight:800; font-size:20px; line-height:1.45; border-radius:14px; padding:14px 16px; margin-top:12px; text-align:center;">命令：今日の区画を10分で掃除してください</div>
     <div id="planEditor">
       <p id="selInfo" style="margin:0 0 8px; font-weight:700;"></p>
       <input id="selName" type="text">
@@ -243,6 +244,9 @@ try {
 var cv = document.getElementById("cv");
 var ctx = cv.getContext("2d");
 var planCv = document.getElementById("planCv");
+var planAiImg = new Image();
+planAiImg.onload = function() { if (typeof drawPlan === "function") drawPlan(); };
+planAiImg.src = "plan-ai.jpg";
 var planCtx = planCv.getContext("2d");
 
 function save() {
@@ -453,7 +457,14 @@ function drawPlan() {
   var c = planCtx;
   // outside / wall background
   c.fillStyle = "#e8e2d6"; c.fillRect(0, 0, g.W, g.H);
-  drawWoodFloor(c, g.x, g.y, g.w, g.h);
+  if (planAiImg && planAiImg.naturalWidth) {
+    var as = Math.max(g.w/planAiImg.naturalWidth, g.h/planAiImg.naturalHeight);
+    var aw = planAiImg.naturalWidth*as, ah = planAiImg.naturalHeight*as;
+    c.save(); c.beginPath(); c.rect(g.x, g.y, g.w, g.h); c.clip();
+    c.drawImage(planAiImg, g.x+(g.w-aw)/2, g.y+(g.h-ah)/2, aw, ah); c.restore();
+  } else {
+    drawWoodFloor(c, g.x, g.y, g.w, g.h);
+  }
   // sunlight from window
   var sun = c.createLinearGradient(0, g.y, 0, g.y+g.h*.7);
   sun.addColorStop(0, "rgba(255,244,190,.45)"); sun.addColorStop(1, "rgba(255,244,190,0)");
@@ -475,19 +486,30 @@ function drawPlan() {
   c.fillStyle = "#4a4238"; c.font = "bold 22px sans-serif"; c.textAlign = "center";
   c.fillText("入口", g.W/2, doorY + 36); c.textAlign = "left";
   if (!state.zones) {
-    // Photorealistic sample room before recognition: 6 furniture cells on the wood floor
-    var sample = [{name:"ベッドのまわり"},{name:"棚・本のまわり"},{name:"窓側の一角"},{name:"ソファのまわり"},{name:"机のまわり"},{name:"テーブルのまわり"}];
-    sample.forEach(function(z, i) {
+    // AI photorealistic room (already drawn as background) + zone grid + today's order
+    var sampleNames = ["ベッドのまわり","棚・本のまわり","窓側の一角","ソファのまわり","机のまわり","テーブルのまわり"];
+    var sti = dayNumber() % 6;
+    sampleNames.forEach(function(nm, i) {
       var col = i % g.cols, row = Math.floor(i / g.cols);
       var x = g.x + col * (g.cellW + g.gap) + 8, y = g.y + row * (g.cellH + g.gap) + 8, w = g.cellW - 16, h = g.cellH - 16;
-      c.save(); c.shadowColor = "rgba(0,0,0,.25)"; c.shadowBlur = 12; c.shadowOffsetY = 4; rr(c, x, y, w, h, 14); c.fillStyle = "#fff"; c.fill(); c.restore();
-      drawFurnitureCell(c, z, x, y, w, h);
-      c.fillStyle = "rgba(20,18,14,.72)"; rr(c, x, y+h-40, w, 40, 12); c.fill();
-      c.fillStyle = "#fff"; c.font = "bold 17px sans-serif"; c.fillText(z.name, x+10, y+h-15);
+      if (i === sti) {
+        c.save(); c.shadowColor = "rgba(198,40,40,.95)"; c.shadowBlur = 26;
+        c.strokeStyle = "#ffca28"; c.lineWidth = 9; rr(c, x, y, w, h, 14); c.stroke(); c.restore();
+        c.fillStyle = "rgba(255,202,40,.22)"; rr(c, x, y, w, h, 14); c.fill();
+      } else {
+        c.strokeStyle = "rgba(255,255,255,.85)"; c.lineWidth = 2; rr(c, x, y, w, h, 14); c.stroke();
+      }
+      c.fillStyle = "rgba(20,18,14,.74)"; rr(c, x, y+h-40, w, 40, 12); c.fill();
+      c.fillStyle = "#fff"; c.font = "bold 17px sans-serif"; c.fillText(nm, x+10, y+h-15);
+      if (i === sti) { c.fillStyle = "#c62828"; rr(c, x+8, y+8, 118, 34, 9); c.fill(); c.fillStyle = "#fff"; c.font = "bold 16px sans-serif"; c.fillText("10分で掃除", x+18, y+30); }
     });
-    c.fillStyle = "rgba(255,255,255,.92)"; rr(c, g.W/2-300, g.y+g.h/2-28, 600, 56, 14); c.fill();
-    c.fillStyle = "#333"; c.font = "bold 20px sans-serif"; c.textAlign = "center";
-    c.fillText("認識が終わると、ここがあなたの写真になります", g.W/2, g.y+g.h/2+7); c.textAlign = "left";
+    // command pill in the centre
+    c.fillStyle = "#c62828"; rr(c, g.W/2-305, g.y+g.h/2-30, 610, 60, 16); c.fill();
+    c.strokeStyle = "#ffca28"; c.lineWidth = 3; rr(c, g.W/2-305, g.y+g.h/2-30, 610, 60, 16); c.stroke();
+    c.fillStyle = "#fff"; c.font = "bold 23px sans-serif"; c.textAlign = "center";
+    c.fillText("命令：今日はこの区画を、10分で掃除", g.W/2, g.y+g.h/2+8); c.textAlign = "left";
+    var po = document.getElementById("planOrder");
+    if (po) po.textContent = "命令：今日は「" + sampleNames[sti] + "」を10分で掃除してください（見本の部屋です。認識が終わると、あなたの部屋の区画で命令が出ます）";
     return;
   }
   var ti = todayZoneIndex();
@@ -509,12 +531,14 @@ function drawPlan() {
     // number badge
     c.fillStyle = i === ti ? "#e6a817" : "rgba(20,18,14,.78)"; c.beginPath(); c.arc(x+24, y+24, 17, 0, Math.PI*2); c.fill();
     c.fillStyle = "#fff"; c.font = "bold 19px sans-serif"; c.textAlign = "center"; c.fillText(String(i+1), x+24, y+31); c.textAlign = "left";
-    if (i === ti) { c.fillStyle = "#e6a817"; rr(c, x+48, y+8, 92, 32, 9); c.fill(); c.fillStyle = "#222"; c.font = "bold 16px sans-serif"; c.fillText("今日はここ", x+58, y+29); }
+    if (i === ti) { c.fillStyle = "#c62828"; rr(c, x+48, y+8, 118, 32, 9); c.fill(); c.fillStyle = "#fff"; c.font = "bold 16px sans-serif"; c.fillText("10分で掃除", x+58, y+29); }
     // name bar (photo caption)
     c.fillStyle = "rgba(20,18,14,.74)"; rr(c, x, y+h-42, w, 42, 12); c.fill();
     c.fillStyle = "#fff"; c.font = "bold 17px sans-serif";
     wrapText(c, z.name, x+10, y+h-16, 13, 20, 1);
   });
+  var po2 = document.getElementById("planOrder");
+  if (po2 && state.zones[ti]) po2.textContent = "命令：今日は " + (ti+1) + "番「" + state.zones[ti].name + "」— 10分でこの区画だけ掃除してください。他の区画はしなくて大丈夫です。";
 }
 planCv.addEventListener("click", function(e) {
   if (!state.zones) return;
