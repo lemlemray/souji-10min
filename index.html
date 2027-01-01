@@ -96,8 +96,8 @@
   </section>
 
   <section>
-    <h2>2. 掃除する場所を決める（俯瞰図）</h2>
-    <p>部屋を上から見た図です。上＝奥（窓側）、下＝入口側です。一角を押すと選ばれて、名前を変えたり、場所を入れ替えたり、今日の場所にしたりできます。</p>
+    <h2>2. 掃除する場所を決める（実写の俯瞰図）</h2>
+    <p>部屋を上から見た図です。各一角には、あなたが撮った実際の写真が入ります。上＝奥（窓側）、下＝入口側です。一角を押すと選ばれて、名前を変えたり、場所を入れ替えたり、今日の場所にしたりできます。認識前は、どんな図になるか分かるように実物らしく描いた見本の部屋が出ます。</p>
     <div class="canvasWrap" id="planWrap">
       <canvas id="planCv" width="900" height="560"></canvas>
     </div>
@@ -149,6 +149,26 @@
     </div>
     <button id="doneBtn" class="bigbtn sub">今日は終わった</button>
     <p>続いた日数：<span id="streak">0</span>日</p>
+    <div style="border-top:2px solid #eef3ee; margin-top:16px; padding-top:14px;">
+      <h2 style="font-size:20px;">掃除 Before / After</h2>
+      <p>せっかく写真で記録するので、今日の一角は掃除の前と後も撮って並べます。同じ場所・同じ向きで撮ると、違いがよく分かります。</p>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+        <div>
+          <p style="font-weight:700; margin:0 0 6px;">Before（掃除前）</p>
+          <div id="baBeforeBox" style="background:#f3f3f3; border:2px dashed #bbb; border-radius:12px; min-height:120px; display:flex; align-items:center; justify-content:center; overflow:hidden;"><span style="color:#888; font-size:14px;">まだ撮っていません</span></div>
+          <label class="bigbtn" for="baBeforeInput" style="font-size:16px; padding:12px;">掃除前を撮る</label>
+          <input id="baBeforeInput" type="file" accept="image/jpeg,image/png,image/heic,image/*" style="display:none;">
+        </div>
+        <div>
+          <p style="font-weight:700; margin:0 0 6px;">After（掃除後）</p>
+          <div id="baAfterBox" style="background:#f3f3f3; border:2px dashed #bbb; border-radius:12px; min-height:120px; display:flex; align-items:center; justify-content:center; overflow:hidden;"><span style="color:#888; font-size:14px;">まだ撮っていません</span></div>
+          <label class="bigbtn" for="baAfterInput" style="font-size:16px; padding:12px;">掃除後を撮る</label>
+          <input id="baAfterInput" type="file" accept="image/jpeg,image/png,image/heic,image/*" style="display:none;">
+        </div>
+      </div>
+      <p id="baStatus" class="note">Beforeを撮ってから10分掃除して、終わったらAfterを撮ってください。両方そろうと「今日は終わった」がもっと確かな記録になります。</p>
+      <div id="baHistory"></div>
+    </div>
     <p class="dots" id="weekDots"></p>
   </section>
 
@@ -196,7 +216,7 @@ var photos = steps.map(function() { return null; });
 var imgs = steps.map(function() { return null; });
 var curStep = 0;
 var selected = 0;
-var state = { zones: null, inventory: null, time: "09:00", history: {}, override: { date: "", index: -1 } };
+var state = { zones: null, inventory: null, time: "09:00", history: {}, override: { date: "", index: -1 }, ba: {} };
 
 try {
   var old = JSON.parse(localStorage.getItem("souji10") || "{}");
@@ -212,6 +232,7 @@ try {
   if (saved.time) state.time = saved.time;
   if (saved.history) state.history = saved.history;
   if (saved.override) state.override = saved.override;
+  if (saved.ba) state.ba = saved.ba;
   if (Array.isArray(saved.stepTitles) && saved.stepTitles.length >= BASE_STEPS.length) {
     steps = saved.stepTitles.map(function(t, i) { return { title: t, how: BASE_STEPS[i] ? BASE_STEPS[i].how : "まだ写っていない場所、物がたまっている場所を撮ってください。" }; });
     while (photos.length < steps.length) { photos.push(null); imgs.push(null); }
@@ -225,7 +246,7 @@ var planCv = document.getElementById("planCv");
 var planCtx = planCv.getContext("2d");
 
 function save() {
-  var data = { zones: state.zones, inventory: state.inventory, time: state.time, history: state.history, override: state.override, photos: photos, stepTitles: steps.map(function(s) { return s.title; }) };
+  var data = { zones: state.zones, inventory: state.inventory, time: state.time, history: state.history, override: state.override, ba: state.ba, photos: photos, stepTitles: steps.map(function(s) { return s.title; }) };
   try { localStorage.setItem("souji10v3", JSON.stringify(data)); }
   catch(e) {
     try { var d2 = Object.assign({}, data); delete d2.photos; localStorage.setItem("souji10v3", JSON.stringify(d2)); } catch(e2) {}
@@ -319,60 +340,180 @@ function wrapText(c, text, x, y, maxChars, lineH, maxLines) {
   return lines.length;
 }
 
+
 function planGeometry() {
   var rows = planRows(), cols = planCols();
-  var W = 900, marginX = 50, top = 64, cellH = 158, gap = 10;
-  var H = top + rows * cellH + 56;
+  var W = 900, marginX = 28, top = 78, cellH = 212, gap = 12;
+  var H = top + rows * cellH + 64;
   return { W: W, H: H, x: marginX, y: top, w: W - marginX*2, h: rows * cellH, cols: cols, rows: rows, cellW: (W - marginX*2 - gap*(cols-1)) / cols, cellH: cellH - gap, gap: gap };
+}
+function rr(c, x, y, w, h, r) {
+  c.beginPath();
+  c.moveTo(x+r, y); c.arcTo(x+w, y, x+w, y+h, r); c.arcTo(x+w, y+h, x, y+h, r); c.arcTo(x, y+h, x, y, r); c.arcTo(x, y, x+w, y, r); c.closePath();
+}
+function drawWoodFloor(c, x, y, w, h) {
+  c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip();
+  c.fillStyle = "#b98a5e"; c.fillRect(x, y, w, h);
+  var plankH = 28;
+  for (var py = y, rowi = 0; py < y+h; py += plankH, rowi++) {
+    var tones = ["#c49a6b","#b98a5e","#cda273","#af8156"];
+    c.fillStyle = tones[rowi % tones.length]; c.fillRect(x, py, w, plankH-2);
+    c.strokeStyle = "rgba(90,55,25,.35)"; c.lineWidth = 1;
+    for (var gx = x + ((rowi*67)%120); gx < x+w; gx += 90 + ((gx*13)%40)) {
+      c.beginPath(); c.moveTo(gx, py+6); c.bezierCurveTo(gx+22, py+10, gx+38, py+18, gx+70, py+14); c.stroke();
+    }
+    var joint = x + ((rowi*173) % Math.max(120, w-80));
+    c.strokeStyle = "rgba(70,40,18,.5)"; c.beginPath(); c.moveTo(joint, py); c.lineTo(joint, py+plankH-2); c.stroke();
+  }
+  c.restore();
+}
+function zonePhoto(z, idx) {
+  // returns {img, sx, sy, sw, sh} in pixels, or null
+  var pi = (z && typeof z.photoIdx === "number") ? z.photoIdx : (idx < 6 ? mainIndex() : -1);
+  if (pi < 0 || !imgs[pi]) return null;
+  var img = imgs[pi];
+  if (z && typeof z.cropX === "number") {
+    return { img: img, sx: z.cropX*img.width, sy: z.cropY*img.height, sw: z.cropW*img.width, sh: z.cropH*img.height };
+  }
+  if (idx < 6) {
+    var col = idx % 3, row = Math.floor(idx/3);
+    return { img: img, sx: col*img.width/3, sy: row*img.height/2, sw: img.width/3, sh: img.height/2 };
+  }
+  return { img: img, sx: 0, sy: 0, sw: img.width, sh: img.height };
+}
+function drawCover(c, zp, x, y, w, h) {
+  var scale = Math.max(w/zp.sw, h/zp.sh);
+  var dw = zp.sw*scale, dh = zp.sh*scale;
+  var dx = x + (w-dw)/2, dy = y + (h-dh)/2;
+  c.save(); rr(c, x, y, w, h, 14); c.clip();
+  c.drawImage(zp.img, zp.sx, zp.sy, zp.sw, zp.sh, dx, dy, dw, dh);
+  // soft inner shading for photo realism
+  var grad = c.createLinearGradient(x, y, x, y+h);
+  grad.addColorStop(0, "rgba(255,255,255,.10)"); grad.addColorStop(.55, "rgba(0,0,0,0)"); grad.addColorStop(1, "rgba(0,0,0,.18)");
+  c.fillStyle = grad; c.fillRect(x, y, w, h);
+  c.restore();
+}
+function furnitureKind(name) {
+  if (!name) return "generic";
+  if (name.indexOf("ベッド")>=0 || name.indexOf("寝")>=0) return "bed";
+  if (name.indexOf("ソファ")>=0) return "sofa";
+  if (name.indexOf("テーブル")>=0 || name.indexOf("机")>=0 || name.indexOf("パソコン")>=0) return "desk";
+  if (name.indexOf("本")>=0 || name.indexOf("棚")>=0) return "shelf";
+  if (name.indexOf("テレビ")>=0) return "tv";
+  if (name.indexOf("窓")>=0) return "window";
+  return "generic";
+}
+function drawFurnitureCell(c, z, x, y, w, h) {
+  drawWoodFloor(c, x, y, w, h);
+  var kind = furnitureKind(z ? z.name : "");
+  c.save(); rr(c, x, y, w, h, 14); c.clip();
+  c.shadowColor = "rgba(0,0,0,.30)"; c.shadowBlur = 10; c.shadowOffsetY = 5;
+  if (kind === "bed") {
+    c.fillStyle = "#eef1f4"; c.fillRect(x+18, y+16, w-70, h-32);
+    c.shadowColor = "transparent";
+    c.fillStyle = "#ffffff"; c.fillRect(x+26, y+22, w-86, 42); // pillow
+    c.fillStyle = "#7fa8c9"; c.fillRect(x+18, y+62, w-70, h-78); // blanket
+    c.fillStyle = "rgba(255,255,255,.35)"; c.fillRect(x+18, y+62, w-70, 16);
+  } else if (kind === "sofa") {
+    c.fillStyle = "#8a6f55"; c.fillRect(x+16, y+22, w-32, h-44);
+    c.shadowColor = "transparent"; c.fillStyle = "#a58768"; c.fillRect(x+28, y+34, w-56, h-68);
+    c.fillStyle = "#c9b08c"; c.fillRect(x+38, y+44, 52, 52); c.fillRect(x+w-90, y+44, 52, 52);
+  } else if (kind === "desk") {
+    c.fillStyle = "#8b5e3c"; c.fillRect(x+18, y+20, w-36, h-40);
+    c.shadowColor = "transparent"; c.fillStyle = "#2b2b2e"; c.fillRect(x+w/2-42, y+34, 84, 52); // laptop/monitor
+    c.fillStyle = "#d9d9d9"; c.fillRect(x+34, y+h-58, 64, 40); // papers
+    c.fillStyle = "#f2f2f2"; c.fillRect(x+w-104, y+h-58, 56, 40);
+  } else if (kind === "shelf") {
+    c.fillStyle = "#6f4a2f"; c.fillRect(x+14, y+14, w-28, 54);
+    c.shadowColor = "transparent";
+    var cols = ["#b54434","#34548a","#3f7a4e","#c9a227","#6b4a8a","#d97b29"];
+    for (var i=0;i<10;i++){ c.fillStyle = cols[i%cols.length]; c.fillRect(x+22+i*((w-44)/10), y+20, (w-52)/10, 42); }
+    c.fillStyle = "#8b5e3c"; c.fillRect(x+18, y+86, w-36, h-102);
+    for (var j=0;j<8;j++){ c.fillStyle = cols[(j+2)%cols.length]; c.fillRect(x+26+j*((w-52)/8), y+94, (w-60)/8, h-118); }
+  } else if (kind === "tv") {
+    c.fillStyle = "#5d4037"; c.fillRect(x+20, y+h-54, w-40, 34);
+    c.shadowColor = "transparent"; c.fillStyle = "#111216"; c.fillRect(x+34, y+18, w-68, h-84);
+    c.fillStyle = "rgba(120,170,220,.35)"; c.beginPath(); c.moveTo(x+48,y+26); c.lineTo(x+110,y+26); c.lineTo(x+70,y+h-70); c.lineTo(x+40,y+h-70); c.closePath(); c.fill();
+  } else if (kind === "window") {
+    c.fillStyle = "#bcd9ea"; c.fillRect(x+14, y+12, w-28, h-24);
+    c.shadowColor = "transparent"; c.strokeStyle = "#ffffff"; c.lineWidth = 6; c.strokeRect(x+14, y+12, w-28, h-24);
+    c.beginPath(); c.moveTo(x+w/2, y+12); c.lineTo(x+w/2, y+h-12); c.stroke();
+  } else {
+    c.fillStyle = "#cbb59a"; c.fillRect(x+30, y+30, w-60, h-60); // rug
+    c.shadowColor = "transparent"; c.strokeStyle = "rgba(120,85,50,.5)"; c.lineWidth = 3; c.strokeRect(x+38, y+38, w-76, h-76);
+    c.fillStyle = "#7a6248"; c.fillRect(x+w-86, y+22, 52, 52); // box
+    c.fillStyle = "#4e6b8a"; c.beginPath(); c.arc(x+52, y+h-42, 20, 0, Math.PI*2); c.fill(); // plant pot-ish / object
+    c.fillStyle = "#3f7a4e"; c.beginPath(); c.arc(x+52, y+h-52, 26, 0, Math.PI*2); c.fill();
+  }
+  c.restore();
 }
 function drawPlan() {
   var g = planGeometry();
   planCv.width = g.W; planCv.height = g.H;
   var c = planCtx;
-  c.fillStyle = "#fdfcf7"; c.fillRect(0, 0, g.W, g.H);
-  // 窓 (上 = 奥)
-  c.strokeStyle = "#1565c0"; c.lineWidth = 5;
-  c.beginPath(); c.moveTo(g.x + 240, 26); c.lineTo(g.x + g.w - 240, 26); c.stroke();
-  c.lineWidth = 2;
-  c.beginPath(); c.moveTo(g.x + 240, 36); c.lineTo(g.x + g.w - 240, 36); c.stroke();
-  c.fillStyle = "#1565c0"; c.font = "bold 24px sans-serif"; c.textAlign = "center";
-  c.fillText("奥・窓側", g.W/2, 58 - 34 + 24);
-  c.textAlign = "left";
-  // 部屋の枠
-  c.strokeStyle = "#444"; c.lineWidth = 4;
-  c.strokeRect(g.x, g.y, g.w, g.h);
-  // 入口 (下): 枠に切れ目とドア
+  // outside / wall background
+  c.fillStyle = "#e8e2d6"; c.fillRect(0, 0, g.W, g.H);
+  drawWoodFloor(c, g.x, g.y, g.w, g.h);
+  // sunlight from window
+  var sun = c.createLinearGradient(0, g.y, 0, g.y+g.h*.7);
+  sun.addColorStop(0, "rgba(255,244,190,.45)"); sun.addColorStop(1, "rgba(255,244,190,0)");
+  c.fillStyle = sun; c.fillRect(g.x, g.y, g.w, g.h*.7);
+  // window (top wall)
+  c.fillStyle = "#dceef8"; c.fillRect(g.x+200, g.y-18, g.w-400, 22);
+  c.strokeStyle = "#ffffff"; c.lineWidth = 5; c.strokeRect(g.x+200, g.y-18, g.w-400, 22);
+  c.beginPath(); c.moveTo(g.W/2, g.y-18); c.lineTo(g.W/2, g.y+4); c.stroke();
+  c.fillStyle = "#33566b"; c.font = "bold 22px sans-serif"; c.textAlign = "center";
+  c.fillText("奥・窓側", g.W/2, 34);
+  // room wall frame
+  c.strokeStyle = "#4a4238"; c.lineWidth = 10; c.strokeRect(g.x, g.y, g.w, g.h);
+  c.strokeStyle = "rgba(255,255,255,.65)"; c.lineWidth = 2; c.strokeRect(g.x+7, g.y+7, g.w-14, g.h-14);
+  // entrance door (bottom)
   var doorW = 150, doorX = g.W/2 - doorW/2, doorY = g.y + g.h;
-  c.strokeStyle = "#fdfcf7"; c.lineWidth = 7;
-  c.beginPath(); c.moveTo(doorX, doorY); c.lineTo(doorX + doorW, doorY); c.stroke();
-  c.strokeStyle = "#444"; c.lineWidth = 3;
-  c.beginPath(); c.moveTo(doorX, doorY); c.lineTo(doorX, doorY - doorW); c.stroke();
-  c.beginPath(); c.arc(doorX, doorY, doorW, -Math.PI/2, 0); c.stroke();
-  c.fillStyle = "#444"; c.font = "bold 24px sans-serif"; c.textAlign = "center";
-  c.fillText("入口", g.W/2, doorY + 38);
-  c.textAlign = "left";
+  c.strokeStyle = "#e8e2d6"; c.lineWidth = 13; c.beginPath(); c.moveTo(doorX, doorY); c.lineTo(doorX+doorW, doorY); c.stroke();
+  c.fillStyle = "#8b5e3c"; c.fillRect(doorX, doorY-doorW, 9, doorW);
+  c.strokeStyle = "rgba(74,66,56,.65)"; c.lineWidth = 2; c.beginPath(); c.arc(doorX, doorY, doorW, -Math.PI/2, 0); c.stroke();
+  c.fillStyle = "#4a4238"; c.font = "bold 22px sans-serif"; c.textAlign = "center";
+  c.fillText("入口", g.W/2, doorY + 36); c.textAlign = "left";
   if (!state.zones) {
-    c.fillStyle = "#888"; c.font = "22px sans-serif"; c.textAlign = "center";
-    c.fillText("認識が終わると、ここに一角が並びます", g.W/2, g.y + g.h/2);
-    c.textAlign = "left";
+    // Photorealistic sample room before recognition: 6 furniture cells on the wood floor
+    var sample = [{name:"ベッドのまわり"},{name:"棚・本のまわり"},{name:"窓側の一角"},{name:"ソファのまわり"},{name:"机のまわり"},{name:"テーブルのまわり"}];
+    sample.forEach(function(z, i) {
+      var col = i % g.cols, row = Math.floor(i / g.cols);
+      var x = g.x + col * (g.cellW + g.gap) + 8, y = g.y + row * (g.cellH + g.gap) + 8, w = g.cellW - 16, h = g.cellH - 16;
+      c.save(); c.shadowColor = "rgba(0,0,0,.25)"; c.shadowBlur = 12; c.shadowOffsetY = 4; rr(c, x, y, w, h, 14); c.fillStyle = "#fff"; c.fill(); c.restore();
+      drawFurnitureCell(c, z, x, y, w, h);
+      c.fillStyle = "rgba(20,18,14,.72)"; rr(c, x, y+h-40, w, 40, 12); c.fill();
+      c.fillStyle = "#fff"; c.font = "bold 17px sans-serif"; c.fillText(z.name, x+10, y+h-15);
+    });
+    c.fillStyle = "rgba(255,255,255,.92)"; rr(c, g.W/2-300, g.y+g.h/2-28, 600, 56, 14); c.fill();
+    c.fillStyle = "#333"; c.font = "bold 20px sans-serif"; c.textAlign = "center";
+    c.fillText("認識が終わると、ここがあなたの写真になります", g.W/2, g.y+g.h/2+7); c.textAlign = "left";
     return;
   }
   var ti = todayZoneIndex();
   state.zones.forEach(function(z, i) {
     var col = i % g.cols, row = Math.floor(i / g.cols);
-    var x = g.x + col * (g.cellW + g.gap) + 5;
-    var y = g.y + row * (g.cellH + g.gap) + 5;
-    var w = g.cellW - 10, h = g.cellH - 10;
-    c.fillStyle = i === ti ? "#ffe082" : "#ffffff";
-    c.fillRect(x, y, w, h);
-    c.strokeStyle = i === selected ? "#1565c0" : "#999";
-    c.lineWidth = i === selected ? 7 : 2;
-    c.strokeRect(x, y, w, h);
-    c.fillStyle = "#222"; c.font = "bold 30px sans-serif";
-    c.fillText(String(i+1), x + 12, y + 38);
-    if (i === ti) { c.font = "bold 19px sans-serif"; c.fillStyle = "#b26a00"; c.fillText("今日はここ", x + 52, y + 36); }
-    c.fillStyle = "#222"; c.font = "bold 21px sans-serif";
-    wrapText(c, z.name, x + 12, y + 72, 11, 26, 3);
+    var x = g.x + col * (g.cellW + g.gap) + 8;
+    var y = g.y + row * (g.cellH + g.gap) + 8;
+    var w = g.cellW - 16, h = g.cellH - 16;
+    // shadow
+    c.save(); c.shadowColor = "rgba(0,0,0,.28)"; c.shadowBlur = 12; c.shadowOffsetY = 4; rr(c, x, y, w, h, 14); c.fillStyle = "#fff"; c.fill(); c.restore();
+    var zp = zonePhoto(z, i);
+    if (zp) drawCover(c, zp, x, y, w, h); else drawFurnitureCell(c, z, x, y, w, h);
+    // today glow
+    if (i === ti) {
+      c.save(); c.shadowColor = "rgba(230,168,23,.95)"; c.shadowBlur = 22; c.strokeStyle = "#ffca28"; c.lineWidth = 8; rr(c, x, y, w, h, 14); c.stroke(); c.restore();
+    }
+    c.strokeStyle = i === selected ? "#1565c0" : "rgba(255,255,255,.85)";
+    c.lineWidth = i === selected ? 6 : 2; rr(c, x, y, w, h, 14); c.stroke();
+    // number badge
+    c.fillStyle = i === ti ? "#e6a817" : "rgba(20,18,14,.78)"; c.beginPath(); c.arc(x+24, y+24, 17, 0, Math.PI*2); c.fill();
+    c.fillStyle = "#fff"; c.font = "bold 19px sans-serif"; c.textAlign = "center"; c.fillText(String(i+1), x+24, y+31); c.textAlign = "left";
+    if (i === ti) { c.fillStyle = "#e6a817"; rr(c, x+48, y+8, 92, 32, 9); c.fill(); c.fillStyle = "#222"; c.font = "bold 16px sans-serif"; c.fillText("今日はここ", x+58, y+29); }
+    // name bar (photo caption)
+    c.fillStyle = "rgba(20,18,14,.74)"; rr(c, x, y+h-42, w, 42, 12); c.fill();
+    c.fillStyle = "#fff"; c.font = "bold 17px sans-serif";
+    wrapText(c, z.name, x+10, y+h-16, 13, 20, 1);
   });
 }
 planCv.addEventListener("click", function(e) {
@@ -383,9 +524,9 @@ planCv.addEventListener("click", function(e) {
   var g = planGeometry();
   state.zones.forEach(function(z, i) {
     var col = i % g.cols, row = Math.floor(i / g.cols);
-    var x = g.x + col * (g.cellW + g.gap) + 5;
-    var y = g.y + row * (g.cellH + g.gap) + 5;
-    if (px >= x && px <= x + g.cellW - 10 && py >= y && py <= y + g.cellH - 10) selected = i;
+    var x = g.x + col * (g.cellW + g.gap) + 8;
+    var y = g.y + row * (g.cellH + g.gap) + 8;
+    if (px >= x && px <= x + g.cellW - 16 && py >= y && py <= y + g.cellH - 16) selected = i;
   });
   drawPlan(); renderZones(false); renderEditor();
 });
@@ -525,8 +666,9 @@ document.getElementById("combineBtn").addEventListener("click", async function()
     });
     var names = [];
     inside.forEach(function(d) { if (names.indexOf(d.label) < 0) names.push(d.label); });
-    if (names.length) zones.push({ name: names.slice(0,2).join("と") + "のまわり", tasks: tasksFor(names), src: "入口の写真 " + (idx+1) + "番" });
-    else zones.push({ name: ZONE_POS[idx] + "の一角", tasks: GENERIC.slice(), src: "入口の写真 " + (idx+1) + "番" });
+    var crop = { photoIdx: mi, cropX: c/3, cropY: r/2, cropW: 1/3, cropH: 1/2 };
+    if (names.length) zones.push(Object.assign({ name: names.slice(0,2).join("と") + "のまわり", tasks: tasksFor(names), src: "入口の写真 " + (idx+1) + "番" }, crop));
+    else zones.push(Object.assign({ name: ZONE_POS[idx] + "の一角", tasks: GENERIC.slice(), src: "入口の写真 " + (idx+1) + "番" }, crop));
   }
   var mainLabels = {};
   mainDets.forEach(function(d) { mainLabels[d.label] = true; });
@@ -536,7 +678,7 @@ document.getElementById("combineBtn").addEventListener("click", async function()
     var newNames = [];
     photos[j].detections.forEach(function(d) { if (!mainLabels[d.label] && newNames.indexOf(d.label) < 0) newNames.push(d.label); });
     if (newNames.length) {
-      zones.push({ name: steps[j].title + "・" + newNames.slice(0,2).join("と") + "のまわり", tasks: tasksFor(newNames), src: "写真「" + steps[j].title + "」から" });
+      zones.push({ name: steps[j].title + "・" + newNames.slice(0,2).join("と") + "のまわり", tasks: tasksFor(newNames), src: "写真「" + steps[j].title + "」から", photoIdx: j, cropX: 0, cropY: 0, cropW: 1, cropH: 1 });
       newNames.forEach(function(n) { mainLabels[n] = true; });
       extra++;
     }
@@ -605,6 +747,7 @@ function renderChecks() {
   });
 }
 function renderTodayText() {
+  if (typeof renderBA === "function") renderBA();
   if (!state.zones) return;
   var ti = todayZoneIndex();
   document.getElementById("todayText").textContent =
@@ -622,6 +765,74 @@ function renderHistory() {
   }
   document.getElementById("weekDots").textContent = dots;
 }
+
+
+// ===== Before / After =====
+function baToday() {
+  var k = todayKey();
+  if (!state.ba[k]) state.ba[k] = { zoneIndex: state.zones ? todayZoneIndex() : -1, zoneName: state.zones ? state.zones[todayZoneIndex()].name : "", before: null, after: null };
+  return state.ba[k];
+}
+function renderBA() {
+  var rec = baToday();
+  function fill(boxId, src, label) {
+    var box = document.getElementById(boxId); if (!box) return;
+    box.innerHTML = "";
+    if (src) {
+      var im = document.createElement("img"); im.src = src; im.alt = label;
+      im.style.cssText = "width:100%; height:170px; object-fit:cover; display:block;";
+      box.appendChild(im);
+    } else {
+      var sp = document.createElement("span"); sp.style.cssText = "color:#888; font-size:14px; padding:18px 6px; text-align:center;"; sp.textContent = "まだ撮っていません"; box.appendChild(sp);
+    }
+  }
+  fill("baBeforeBox", rec.before, "掃除前");
+  fill("baAfterBox", rec.after, "掃除後");
+  var st = document.getElementById("baStatus");
+  if (st) {
+    if (rec.before && rec.after) st.textContent = "Before / After がそろいました（" + (rec.zoneName || "今日の一角") + "）。下の履歴からいつでも見返せます。";
+    else if (rec.before) st.textContent = "Beforeは撮れました。掃除が終わったら、同じ場所・同じ向きでAfterを撮ってください。";
+    else st.textContent = "Beforeを撮ってから10分掃除して、終わったらAfterを撮ってください。同じ場所・同じ向きで撮ると違いがよく分かります。";
+  }
+  var hist = document.getElementById("baHistory");
+  if (hist) {
+    var keys = Object.keys(state.ba).filter(function(k){ return state.ba[k] && (state.ba[k].before || state.ba[k].after); }).sort().reverse().slice(0,7);
+    if (!keys.length) { hist.innerHTML = ""; }
+    else {
+      var html = '<p style="font-weight:700; margin:14px 0 6px;">これまでの Before / After</p>';
+      keys.forEach(function(k){
+        var r = state.ba[k];
+        html += '<div style="border:1px solid #eee; border-radius:12px; padding:10px; margin:8px 0;"><div style="font-weight:700;">' + k + '：' + (r.zoneName || "") + '</div><div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:6px;">'
+          + '<div>' + (r.before ? '<img src="' + r.before + '" style="width:100%; height:110px; object-fit:cover; border-radius:8px; display:block;">' : '<div style="color:#999; font-size:13px;">Beforeなし</div>') + '<div style="font-size:13px; color:#666;">Before</div></div>'
+          + '<div>' + (r.after ? '<img src="' + r.after + '" style="width:100%; height:110px; object-fit:cover; border-radius:8px; display:block;">' : '<div style="color:#999; font-size:13px;">Afterなし</div>') + '<div style="font-size:13px; color:#666;">After</div></div>'
+          + '</div></div>';
+      });
+      hist.innerHTML = html;
+    }
+  }
+}
+function handleBAInput(which) {
+  return function(e) {
+    var f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return;
+    var url = URL.createObjectURL(f); var im = new Image();
+    im.onload = function() {
+      var c2 = document.createElement("canvas");
+      var sc = Math.min(1, 760 / im.width); c2.width = Math.round(im.width*sc); c2.height = Math.round(im.height*sc);
+      c2.getContext("2d").drawImage(im, 0, 0, c2.width, c2.height);
+      var rec = baToday();
+      if (state.zones) { rec.zoneIndex = todayZoneIndex(); rec.zoneName = state.zones[todayZoneIndex()].name; }
+      rec[which] = c2.toDataURL("image/jpeg", 0.72);
+      try { save(); } catch(err) {
+        // if storage is full, keep it for this session and tell the user
+        document.getElementById("baStatus").textContent = "写真が多くて保存しきれませんでした。この画面を開いている間は表示されます。";
+      }
+      renderBA();
+    };
+    im.src = url;
+  };
+}
+var baB = document.getElementById("baBeforeInput"); if (baB) baB.addEventListener("change", handleBAInput("before"));
+var baA = document.getElementById("baAfterInput"); if (baA) baA.addEventListener("change", handleBAInput("after"));
 
 var timeInput = document.getElementById("timeInput");
 timeInput.value = state.time;
@@ -690,13 +901,13 @@ document.getElementById("doneBtn").addEventListener("click", function() {
 });
 
 (function init() {
-  showTime(); updateClockInfo(); renderHistory(); renderStep();
+  showTime(); updateClockInfo(); renderHistory(); renderStep(); renderBA();
   selected = todayZoneIndex();
   if (state.zones) renderZones();
   drawPlan();
   var jobs = [];
   photos.forEach(function(p, i) { if (p) jobs.push(loadImg(i, p.src)); });
-  Promise.all(jobs).then(function() { if (photoCount()) drawMain(); });
+  Promise.all(jobs).then(function() { if (photoCount()) drawMain(); drawPlan(); renderBA(); });
 })();
 </script>
 
